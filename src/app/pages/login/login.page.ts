@@ -1,52 +1,94 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-import { IonContent, IonHeader, IonTitle, IonToolbar, IonItem, IonLabel, IonButton, IonInput, AlertController } from '@ionic/angular/standalone';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Router, RouterLink } from '@angular/router';
+import {
+  IonButton,
+  IonContent,
+  IonHeader,
+  IonInput,
+  IonItem,
+  IonList,
+  IonNote,
+  IonSpinner,
+  IonText,
+  IonTitle,
+  IonToolbar,
+} from '@ionic/angular/standalone';
 import { Auth } from '../../services/auth';
-import { Router, RouterModule } from '@angular/router';
-import { StorageServices } from '../../services/storage-services';
-
+import { ValidationErrorResponse } from '../../models/auth.model';
 @Component({
   selector: 'app-login',
   templateUrl: './login.page.html',
   styleUrls: ['./login.page.scss'],
   standalone: true,
-  imports: [IonContent, IonHeader, IonTitle, IonToolbar, CommonModule, FormsModule, IonItem, IonLabel, IonButton, IonInput, RouterModule]
+  imports: [
+    CommonModule,
+    ReactiveFormsModule,
+    RouterLink,
+    IonHeader,
+    IonToolbar,
+    IonTitle,
+    IonContent,
+    IonList,
+    IonItem,
+    IonInput,
+    IonButton,
+    IonText,
+    IonNote,
+    IonSpinner,
+  ],
 })
-export class LoginPage implements OnInit {
+export class LoginPage {
+  private readonly fb = inject(FormBuilder);
+  private readonly authService = inject(Auth);
+  private readonly router = inject(Router);
 
-  email!: string;
-  password!: string;
-  loginCredentials = { email: '', password: '' };
-  private readonly AUTH_TOKEN_KEY = 'auth_token';
-  constructor(public authService: Auth, private router: Router, private alertCtrl: AlertController, private storageService: StorageServices) {
-  }
-  async ngOnInit() {
-    if (await this.authService.isLoggedIn() !== false) {
-      this.router.navigateByUrl('');
+  readonly isSubmitting = signal(false);
+  readonly errorMessage = signal<string | null>(null);
+  readonly fieldErrors = signal<Record<string, string[]>>({});
+
+  readonly loginForm = this.fb.nonNullable.group({
+    email: ['', [Validators.required, Validators.email]],
+    password: ['', [Validators.required]],
+  });
+
+  onSubmit(): void {
+    if (this.loginForm.invalid) {
+      this.loginForm.markAllAsTouched();
+      return;
     }
-  }
-  async login() {
-    this.authService.login(this.loginCredentials).subscribe({
-      next: async (response) => {
-        console.log('Login successful', response.token);
-        await this.storageService.set(this.AUTH_TOKEN_KEY, response.token);
-        this.router.navigateByUrl('');
+
+    this.isSubmitting.set(true);
+    this.errorMessage.set(null);
+    this.fieldErrors.set({});
+
+    this.authService.login(this.loginForm.getRawValue()).subscribe({
+      next: () => {
+        this.isSubmitting.set(false);
+        this.router.navigateByUrl('/tabs/tab1', { replaceUrl: true });
       },
-      error: (error) => {
-        console.error('Login failed', error);
-        // Login failed, display an alert
-        this.presentLoginFailedAlert(error.message || 'An unknown error occurred.');
-      }
+      error: (err: HttpErrorResponse) => {
+        this.isSubmitting.set(false);
+        this.handleApiError(err);
+      },
     });
-    console.log('Attempting to log in with:', this.loginCredentials);
   }
-  async presentLoginFailedAlert(errorMessage: string) {
-    const alert = await this.alertCtrl.create({
-      header: 'Login Failed',
-      message: 'Please check your credentials. ' + errorMessage,
-      buttons: ['OK']
-    });
-    await alert.present();
+
+  private handleApiError(err: HttpErrorResponse): void {
+    if (err.status === 422) {
+      const body = err.error as ValidationErrorResponse;
+      this.errorMessage.set(body.message || 'Invalid credentials.');
+      this.fieldErrors.set(body.errors ?? {});
+      return;
+    }
+
+    if (err.status === 401) {
+      this.errorMessage.set(err.error?.message || 'Invalid email or password.');
+      return;
+    }
+
+    this.errorMessage.set('Unable to sign in. Please try again.');
   }
 }

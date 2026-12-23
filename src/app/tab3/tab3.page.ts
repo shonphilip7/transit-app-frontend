@@ -1,49 +1,58 @@
-import { Component } from '@angular/core';
-import { IonHeader, 
-  IonToolbar, 
-  IonTitle, 
-  IonContent,
-  IonFooter,
-  IonButton } from '@ionic/angular/standalone';
-import { ExploreContainerComponent } from '../explore-container/explore-container.component';
-import { StorageServices } from '../services/storage-services';
-import { Auth } from '../services/auth';
+import { Component, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
+import {
+  IonButton,
+  IonCard,
+  IonCardContent,
+  IonCardHeader,
+  IonCardSubtitle,
+  IonCardTitle,
+  IonContent,
+  IonHeader,
+  IonSpinner,
+  IonTitle,
+  IonToolbar,
+} from '@ionic/angular/standalone';
+import { Auth } from '../services/auth';
 
 @Component({
   selector: 'app-tab3',
   templateUrl: 'tab3.page.html',
   styleUrls: ['tab3.page.scss'],
+  standalone: true,
   imports: [
-    IonHeader, 
-    IonToolbar, 
-    IonTitle, 
-    IonContent, 
-    ExploreContainerComponent, 
-    IonFooter,
-    IonButton],
+    IonHeader,
+    IonToolbar,
+    IonTitle,
+    IonContent,
+    IonCard,
+    IonCardHeader,
+    IonCardTitle,
+    IonCardSubtitle,
+    IonCardContent,
+    IonButton,
+    IonSpinner,
+  ],
 })
 export class Tab3Page {
-  private readonly AUTH_TOKEN_KEY = 'auth_token';
-  private AUTH_TOKEN_VALUE: boolean | null = null;
-  constructor(
-    private storageService: StorageServices,
-    private authService: Auth,
-    private router: Router
-  ) {}
-  async logUserOut() {
-    this.AUTH_TOKEN_VALUE = await this.authService.isLoggedIn();
-    this.authService.logout(this.AUTH_TOKEN_VALUE).subscribe({
-      next: async (response) => {
-        console.log(response);
-        await this.storageService.remove(this.AUTH_TOKEN_KEY);
-        this.router.navigateByUrl('/login');
+  protected readonly authService = inject(Auth);
+  private readonly router = inject(Router);
+
+  readonly isLoggingOut = signal(false);
+
+  onLogout(): void {
+    this.isLoggingOut.set(true);
+
+    this.authService.logout().subscribe({
+      next: () => {
+        this.isLoggingOut.set(false);
+        this.router.navigateByUrl('/login', { replaceUrl: true });
       },
-      error: async (error) => {
-        console.error('Logout failed', error);
-        await this.storageService.remove(this.AUTH_TOKEN_KEY);
-        this.router.navigateByUrl('/login');
-      }
+      error: () => {
+        // Go to logout no matter what since logout already clears session
+        this.isLoggingOut.set(false);
+        this.router.navigateByUrl('/login', { replaceUrl: true });
+      },
     });
   }
 }

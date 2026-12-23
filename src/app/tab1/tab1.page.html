@@ -1,84 +1,115 @@
-<ion-header [translucent]="true" class="scheule-page-header">
+<ion-header>
   <ion-toolbar>
-    <ion-grid>
-      <ion-row>
-        <ion-col size="2" class="ion-text-center">
-          <a href="/tabs/tab1" (click)="newSearch($event)" *ngIf="!showForm">New Search</a>
-        </ion-col>
-        <ion-col size="8" class="ion-text-center">
-          <ion-title>@if (!showForm) {{{station_name}}} Station Departures</ion-title>
-        </ion-col>
-        <ion-col size="2">{{ today | date: 'shortTime' }}</ion-col>
-      </ion-row>
-    </ion-grid>
+    <ion-title>TrainView</ion-title>
   </ion-toolbar>
 </ion-header>
-<ion-content [fullscreen]="true" class="trainview-content">
-  <form *ngIf="showForm" [formGroup]="trainViewForm" (ngSubmit)="submitForm()">
+
+<ion-content class="ion-padding">
+  <form [formGroup]="searchForm" (ngSubmit)="onSubmit()">
     <ion-list>
       <ion-item>
-        <ion-select formControlName="selectedRoute" label="Select Route" placeholder="Select" (ionChange)="onSelectionRoute($event)">
-        <ion-select-option 
-          *ngFor="let item of route_items" 
-          [value]="item.route_id"> <!-- Bind the value to a unique ID -->
-          {{ item.route_long_name }} <!-- Display the name to the user -->
-        </ion-select-option>
-        </ion-select>
-      </ion-item>
-       <!-- Error message display -->
-      <ion-item *ngIf="hasError('selectedRoute', 'required')">
-        <ion-label color="danger">Please select an option.</ion-label>
-      </ion-item>
-      <ion-item>
-        <ion-select formControlName="selectedStop" label="Select Stop" placeholder="Select">
-          <ion-select-option *ngFor="let stop_item of stop_items" [value]="stop_item.stop_id">
-            {{stop_item.stop_name}}
+        <ion-select
+          label="Select Route"
+          labelPlacement="floating"
+          formControlName="routeId"
+          [disabled]="isLoadingRoutes()"
+          (ionChange)="onRouteChange($event.detail.value)"
+        >
+          @for (route of routes(); track route.route_id) {
+          <ion-select-option [value]="route.route_id">
+            {{ route.route_short_name }} — {{ route.route_long_name }}
           </ion-select-option>
+          }
         </ion-select>
       </ion-item>
-      <!-- Error message display -->
-      <ion-item *ngIf="hasError('selectedStop', 'required')">
-        <ion-label color="danger">Please select an option.</ion-label>
+
+      <ion-item>
+        <ion-select label="Select Stop" labelPlacement="floating" formControlName="stopId">
+          <!-- For loop requires track since Angular v17+ -->
+          @for (stop of stops(); track stop.stop_id) {
+          <ion-select-option [value]="stop.stop_id"> {{ stop.stop_name }} </ion-select-option>
+          }
+        </ion-select>
+        @if (isLoadingStops()) {
+        <ion-spinner slot="end" name="crescent"></ion-spinner>
+        }
       </ion-item>
     </ion-list>
-    <ion-button expand="block" type="submit" class="ion-margin-top">
-      Get Schedules
+
+    @if (errorMessage(); as message) {
+    <ion-text color="danger">
+      <p class="ion-padding-horizontal">{{ message }}</p>
+    </ion-text>
+    }
+
+    <ion-button
+      expand="block"
+      type="submit"
+      class="ion-margin-top"
+      [disabled]="searchForm.invalid || isSearching()"
+    >
+      @if (isSearching()) {
+      <ion-spinner name="crescent"></ion-spinner>
+      } @else { Get Upcoming Trains }
     </ion-button>
   </form>
-  @let date_placeholder = (today | date: 'fullDate');
-  <ion-grid class="schedules" *ngIf="!showForm">
-  <ion-row>
-    <!--
-      On small screens and up (sm, md, lg, xl), this column takes up 6 of 12 columns (50%).
-      On extra small screens (default), it takes up all 12 columns (100%).
-    -->
-    <ion-col size="12" size-sm="6">
-      <div class="ion-text-center sub-header ion-padding">Towards Aluva</div>
-      <ion-row class="ion-align-items-center">
-        <ion-col class="ion-text-center" style="font-weight: bold;">Arrival Time</ion-col>
-      </ion-row>
-      @for (inbound_trip of inbound_trips; track inbound_trip.trip_id) {
-        <ion-row class="ion-align-items-center">
-          <ion-col class="ion-text-center">
-            {{date_placeholder +' '+inbound_trip.arrival_time | date: 'shortTime'}}
-          </ion-col>
-        </ion-row>
-      }
-    </ion-col>
-    <!-- This column behaves the same as the one above -->
-    <ion-col size="12" size-sm="6">
-      <div class="ion-text-center sub-header ion-padding">Towards Thrippunithura</div>
-      <ion-row class="ion-align-items-center">
-        <ion-col class="ion-text-center" style="font-weight: bold;">Arrival Time</ion-col>
-      </ion-row>
-      @for (outbound_trip of outbound_trips; track outbound_trip.trip_id) {
-        <ion-row class="ion-align-items-center">
-          <ion-col class="ion-text-center">
-            {{date_placeholder +' '+outbound_trip.arrival_time | date: 'shortTime'}}
-          </ion-col>
-        </ion-row>
-      }
-    </ion-col>
-  </ion-row>
-</ion-grid>
+
+  @if (activeDirectionGroup(); as group) {
+  <ion-grid class="ion-margin-top">
+    <ion-row>
+      <!-- Inbound Column (Full width on mobile, 6 cols on tablet/desktop) -->
+      <ion-col size="12" sizeMd="6">
+        <ion-card>
+          <ion-card-header>
+            <ion-card-title>Inbound</ion-card-title>
+            <ion-card-subtitle>{{ group.Inbound.length }} upcoming</ion-card-subtitle>
+          </ion-card-header>
+          <ion-card-content>
+            @if (group.Inbound.length === 0) {
+            <p>No upcoming inbound trains.</p>
+            } @else {
+            <ion-list lines="full">
+              @for (trip of group.Inbound; track trip.trip_id + '-' + trip.arrival_time) {
+              <ion-item>
+                <div class="ion-padding-vertical">
+                  <strong>{{ trip.arrival_time }}</strong>
+                  <div>Trip: {{ trip.trip_id }} ({{ trip.service_id }})</div>
+                  <small>{{ trip.stop_name }} • Seq {{ trip.stop_sequence }}</small>
+                </div>
+              </ion-item>
+              }
+            </ion-list>
+            }
+          </ion-card-content>
+        </ion-card>
+      </ion-col>
+      <!-- Outbound Column (Full width on mobile, 6 cols on tablet/desktop) -->
+      <ion-col size="12" sizeMd="6">
+        <ion-card>
+          <ion-card-header>
+            <ion-card-title>Outbound</ion-card-title>
+            <ion-card-subtitle>{{ group.Outbound.length }} upcoming</ion-card-subtitle>
+          </ion-card-header>
+          <ion-card-content>
+            @if (group.Outbound.length === 0) {
+            <p>No upcoming outbound trains.</p>
+            } @else {
+            <ion-list lines="full">
+              @for (trip of group.Outbound; track trip.trip_id + '-' + trip.arrival_time) {
+              <ion-item>
+                <div class="ion-padding-vertical">
+                  <strong>{{ trip.arrival_time }}</strong>
+                  <div>Trip: {{ trip.trip_id }} ({{ trip.service_id }})</div>
+                  <small>{{ trip.stop_name }} • Seq {{ trip.stop_sequence }}</small>
+                </div>
+              </ion-item>
+              }
+            </ion-list>
+            }
+          </ion-card-content>
+        </ion-card>
+      </ion-col>
+    </ion-row>
+  </ion-grid>
+  }
 </ion-content>

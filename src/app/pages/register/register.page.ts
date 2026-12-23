@@ -1,9 +1,23 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
-import { IonContent, IonHeader, IonTitle, IonToolbar, IonItem, IonInput, IonButton, IonList, AlertController } from '@ionic/angular/standalone';
-import { Auth } from '../../services/auth';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
+import {
+  IonButton,
+  IonContent,
+  IonHeader,
+  IonInput,
+  IonItem,
+  IonList,
+  IonNote,
+  IonSpinner,
+  IonText,
+  IonTitle,
+  IonToolbar,
+} from '@ionic/angular/standalone';
+import { Auth } from '../../services/auth';
+import { ValidationErrorResponse } from '../../models/auth.model';
 
 @Component({
   selector: 'app-register',
@@ -12,52 +26,66 @@ import { Router } from '@angular/router';
   standalone: true,
   imports: [
     CommonModule,
-    ReactiveFormsModule, // Import ReactiveFormsModule here
-    IonContent,
+    ReactiveFormsModule,
     IonHeader,
-    IonTitle,
     IonToolbar,
+    IonTitle,
+    IonContent,
+    IonList,
     IonItem,
     IonInput,
     IonButton,
-    IonList
-  ]
+    IonText,
+    IonNote,
+    IonSpinner,
+  ],
 })
-export class RegisterPage implements OnInit {
-  registrationForm!: FormGroup;
+export class RegisterPage {
+  private readonly fb = inject(FormBuilder);
+  private readonly authService = inject(Auth);
+  private readonly router = inject(Router);
 
-  constructor(private fb: FormBuilder, public authService: Auth, private router: Router, private alertCtrl: AlertController) {}
+  readonly isSubmitting = signal(false);
+  readonly errorMessage = signal<string | null>(null);
+  readonly fieldErrors = signal<Record<string, string[]>>({});
 
-  ngOnInit() {
-    this.registrationForm = this.fb.group({
-      name: ['', Validators.required],
-      email: ['', [Validators.required, Validators.email]],
-      password: ['', [Validators.required, Validators.minLength(6)]]
-    });
-  }
+  readonly registerForm = this.fb.nonNullable.group({
+    name: ['', [Validators.required, Validators.maxLength(255)]],
+    email: ['', [Validators.required, Validators.email]],
+    password: ['', [Validators.required, Validators.maxLength(255)]],
+  });
 
-  onSubmit() {
-    if (this.registrationForm.valid) {
-      console.log('Form Submitted:', this.registrationForm.value);
-      this.authService.register(this.registrationForm.value).subscribe({
-        next: (response) => {
-          console.log('Successfully registered', response);
-          this.router.navigateByUrl('/login');
-        },
-        error: (error) => {
-          console.error('Login failed', error);
-          this.presentLoginFailedAlert(error.message || 'An unknown error occurred.');
-        }
-      });
-      // Handle form submission logic
+  onSubmit(): void {
+    if (this.registerForm.invalid) {
+      this.registerForm.markAllAsTouched(); // Make it feel like user tabbed out of each input
+      return;
     }
-  }
-  async presentLoginFailedAlert(errorMessage: string) {
-    const alert = await this.alertCtrl.create({
-      header: 'Registration Failed',
-      message: 'Please check your credentials. ' + errorMessage,
-      buttons: ['OK']
+
+    this.isSubmitting.set(true);
+    this.errorMessage.set(null);
+    this.fieldErrors.set({});
+
+    this.authService.register(this.registerForm.getRawValue()).subscribe({
+      next: () => {
+        this.isSubmitting.set(false);
+        this.router.navigateByUrl('/tabs/tab1', { replaceUrl: true }); //Prevents user going back to register page after registraion
+      },
+      error: (err: HttpErrorResponse) => {
+        this.isSubmitting.set(false);
+        this.handleApiError(err);
+      },
     });
-    await alert.present();
+  }
+
+  private handleApiError(err: HttpErrorResponse): void {
+    if (err.status === 422) {
+      //Validation error
+      const body = err.error as ValidationErrorResponse;
+      this.errorMessage.set(body.message || 'Please fix the highlighted errors.');
+      this.fieldErrors.set(body.errors ?? {});
+      return;
+    }
+
+    this.errorMessage.set('Unable to complete registration. Please try again.');
   }
 }
